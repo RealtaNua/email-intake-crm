@@ -6,7 +6,7 @@ this file holds everything that changes.
 
 **Keep it current.** It is loaded as fact, so anything stale here is read as true.
 
-Last updated: 2026-09-07 · 72 commits · 13 migrations
+Last updated: 2026-12-04 · 14 migrations (0014 on branch `feature/whatsapp-channel`)
 
 ---
 
@@ -58,6 +58,30 @@ Added after the fact, in response to how the thing actually behaved:
   as a rose alert badge and reasoning on the contact card, the To-Do Items panel,
   and the message timeline. Requires migration 0010 applied before deploy — see
   the ordering note below.
+
+- **WhatsApp as a second channel** (0014, branch `feature/whatsapp-channel`,
+  4 Dec 2026). A lead can be email-only, WhatsApp-only, both (one contact, one
+  timeline), or a WhatsApp group. Each message carries `channel`; contacts carry
+  `phone`, `kind` (person | group), `whatsapp_group_id`, `group_members`. The
+  app only ever reads WhatsApp; the reply composer is hidden on leads with no
+  email. Live WhatsApp messages arrive in step 3b (Evolution API, separate
+  project `whatsapp-crm-dashboard`); 3a has fictional demo data only.
+- **WhatsApp bursts are judged once** (`src/lib/channels.ts`). Messages sent
+  within `WHATSAPP_BURST_MINUTES` (default 10) of each other, with no reply from
+  us in between, are classified together on the last one; the earlier ones are
+  marked `merged`.
+- **Company lookup replaced the deep research** (4 Dec 2026, owner's decision on
+  cost). Claude Haiku 5.5 reads the company's own homepage (one web search only
+  if the site won't load) and records name, what they do, industry, location.
+  Hard rule from the owner: no made-up details. Every fact needs an exact quote
+  from the page, and `keepSupportedFacts` drops any fact whose quote isn't
+  there. Empty fields show as "not stated". Recent news and size are gone.
+- **Sales-demo seed** (`scripts/seed-demo.ts`, data in `scripts/demo-data.ts`).
+  Eight fictional leads on reserved `.example` domains, all `is_demo = true`.
+  `--write` inserts, `--classify` runs the real AI status (about 15 calls, ask
+  first), `--clear` removes only demo rows.
+- **Unit tests** with Vitest (`npm test`): the no-made-up-details check, burst
+  grouping, the WhatsApp prompt, demo-data validity.
 
 Migrations through `0013` are applied to the live database (`supabase db push`,
 `0012`–`0013` on 2026-09-05). Migration history had not recorded `0010` even

@@ -77,7 +77,9 @@ companies  (one per domain)   profile, enrichment_status
     ^
 contacts   (one per sender)   name, status, notes[], total_received, remarks,
     ^                         next_step, conversation_status
-enquiries  (one per MESSAGE)  direction, origin, verified_real, subject,
+           kind (person | group), email and/or phone, group_members
+enquiries  (one per MESSAGE)  channel (email | whatsapp), direction, origin,
+                              verified_real, subject (email only),
                               body_plain, body_full, summary, priority,
                               priority_reasoning, suspected_phishing,
                               phishing_reasoning
@@ -97,6 +99,11 @@ enquiries  (one per MESSAGE)  direction, origin, verified_real, subject,
   low-effort scam costs nothing, because the priority rating already contains
   unverified urgency.
 - **Personal domains get no company row.** A "Gmail Inc." record is worse than none.
+- **One person is one contact across channels.** Email and WhatsApp messages from
+  the same person share a timeline, and the classifier sees both. A WhatsApp
+  group is a contact of `kind = 'group'`.
+- **WhatsApp is read-only.** Nothing sends a WhatsApp message, and the reply
+  composer is hidden on any lead without an email address.
 - **Each message carries its own one-sentence `summary`**, written once and never
   rewritten. The timeline is those lines in date order.
 - **`remarks` is human-only**; the model never writes it. `notes` is model-writable.
@@ -209,11 +216,16 @@ Each cost real time. Full write-ups in `TROUBLESHOOTING.md`.
 
 1. **The webhook returns 200 immediately**, then research and classification run in
    `after()`. Classification runs *after* research so the profile informs the rating.
-2. **Company research uses Claude's server-side web search** (`web_search_20260209`).
+2. **Company lookup reads the company's own website** with Claude Haiku 5.5
+   (`LOOKUP_MODEL`), and runs one web search only if the site won't load. Every
+   fact must quote the page; `keepSupportedFacts` drops any it can't. Never let
+   it fill a field from the model's own knowledge (owner's rule, 4 Dec 2026).
+   The fetch refuses private network addresses: the domain comes from a stranger.
 3. **Structured output comes from tool use with `strict: true`**, not JSON parsed out
    of prose.
-4. **Model is `claude-opus-5` at `effort: medium`** — the owner's choice over cheaper
-   options, with the daily cap lowered instead.
+4. **Classification model is `claude-opus-5` at `effort: medium`** — the owner's
+   choice over cheaper options, with the daily cap lowered instead. The company
+   lookup uses `claude-haiku-5-5` at `effort: low`.
 5. **Cost is logged per call** in `claude_calls`: purpose, subject, tokens, and price
    at time of call. Rates live in `RATES` in `src/lib/claude.ts` and must be updated
    alongside the model. `/dashboard/usage` renders it.
@@ -305,7 +317,7 @@ copy-pasted across three files and were already drifting before `Badge` existed.
 | `NextStep` | Pending action. Bold text in a tinted box. |
 | `LocalTime` | Timestamps. Never format dates inline — see gotcha 8. |
 | `Chevron` | Expand/collapse arrow for a `<details>` summary. Needs `group` on the `<details>`; no client JS. |
-| `MessageView` | An email rendered as an email: header block, body, sign-off. |
+| `MessageView` | An email rendered as an email (header block, body, sign-off), or a WhatsApp message as a chat line. Also exports `ChannelTag`, the neutral grey Email/WhatsApp tag. |
 | `NavLink` | Nav pill with active state, styled for the gradient header. |
 | `RemarksForm` | Human remarks: renders the saved value as a record, edits on demand, confirms the save. |
 | `ReplyComposer` | Sends a real email. Blocks demo threads with a dialog. |
@@ -369,19 +381,24 @@ src/
     threads.ts                isRealThread() — may this thread be replied to
     claude.ts                 Client, MODEL, RATES, cap claim, per-call logging
     contacts.ts               resolveContact() — upsert company + contact
-    enrichment.ts             enrichCompany() — per domain, once
+    enrichment.ts             enrichCompany() — website lookup, per domain, once
+    company-facts.ts          The no-made-up-details check, HTML to text, fetch safety
+    channels.ts               Names, phone format, channel split, WhatsApp bursts
     classification.ts         Priority, summary, conversation state
     business-context.ts       EDITABLE business rules driving triage judgment
     personal-domains.ts       gmail.com etc — skip research
 scripts/reprocess.ts          Ops backfill (permission required)
-supabase/migrations/          0001-0013
+scripts/seed-demo.ts          Fictional sales-demo leads (--classify needs permission)
+tests/                        Vitest unit tests (npm test)
+supabase/migrations/          0001-0014
 ```
 
 ---
 
 ## Explicitly out of scope
 
-- WhatsApp notifications (Meta template approval timing is outside our control).
+- WhatsApp notifications or any WhatsApp sending (Meta template approval timing is
+  outside our control, and the WhatsApp channel is read-only by design).
 - User-defined notification rules in natural language.
 - Person-level enrichment beyond what a work email domain implies.
 - Any third-party CRM integration. The CRM *is* this app.
