@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const ADMIN_URL =
   process.env.RLS_TEST_DATABASE_URL ?? "postgresql://crm:crm_dev_only@127.0.0.1:5433/postgres";
 const DB = "intake_rls_test";
-const TABLES = ["enquiries", "contacts", "companies", "claude_calls", "claude_usage"];
+const TABLES = ["enquiries", "contacts", "companies", "claude_calls", "claude_usage", "whatsapp_status"];
 const INVITED = "owner@invited.example";
 const OUTSIDER = "stranger@uninvited.example";
 
@@ -48,7 +48,7 @@ const GRANTS = `
 let reachable = false;
 let db: pg.Client;
 
-async function asRole(role: "anon" | "authenticated", email: string | null, sql: string) {
+async function asRole(role: "anon" | "authenticated" | "wa_ingest", email: string | null, sql: string) {
   await db.query("begin");
   try {
     await db.query(`set local role ${role}`);
@@ -104,6 +104,41 @@ afterAll(async () => {
   await admin.connect();
   await admin.query(`drop database if exists ${DB}`);
   await admin.end();
+});
+
+describe("WhatsApp ingest login (wa_ingest)", () => {
+  it("can add and update leads and messages", async ({ skip }) => {
+    if (!reachable) skip();
+    const res = await asRole("wa_ingest", null, `
+      with c as (insert into public.contacts (phone, name) values ('+6590000001', 'New') returning id)
+      insert into public.enquiries (contact_id, channel, sender_phone, body_plain, message_id)
+      select id, 'whatsapp', '+6590000001', 'hi', 'whatsapp:test-1' from c returning id`);
+    expect(res.rowCount).toBe(1);
+    const upd = await asRole("wa_ingest", null, "update public.whatsapp_status set status = 'connected' returning id");
+    expect(upd.rowCount).toBe(1);
+  });
+
+  it("cannot delete anything", async ({ skip }) => {
+    if (!reachable) skip();
+    for (const t of ["contacts", "enquiries", "whatsapp_status"]) {
+      await expect(asRole("wa_ingest", null, `delete from public.${t}`)).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it("cannot read companies, AI logs or the invite list", async ({ skip }) => {
+    if (!reachable) skip();
+    for (const t of ["companies", "claude_calls", "claude_usage", "app_users"]) {
+      await expect(asRole("wa_ingest", null, `select * from public.${t}`)).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it("browser roles cannot reach the wa schema", async ({ skip }) => {
+    if (!reachable) skip();
+    await db.query("create table if not exists wa.probe (x int); insert into wa.probe values (1)");
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, INVITED, "select * from wa.probe")).rejects.toThrow(/permission denied/);
+    }
+  });
 });
 
 describe("invite-only database access", () => {
