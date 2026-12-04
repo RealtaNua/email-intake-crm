@@ -93,6 +93,9 @@ export async function sendReply(
   const { data: contact } = await admin
     .from("contacts").select("email, name").eq("id", contactId).single();
   if (!contact) return { status: "error", message: "Contact not found." };
+  // A WhatsApp-only lead has no address to send to, and this app never
+  // sends WhatsApp messages.
+  if (!contact.email) return { status: "error", message: "This lead has no email address." };
 
   // The seed contacts sit at real domains — grabtaxi.com, hubspot.com — and
   // read convincingly enough to click Send on by mistake. A thread earns the

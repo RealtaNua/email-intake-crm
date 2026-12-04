@@ -1,4 +1,5 @@
 import type { CompanyProfile } from "@/lib/enrichment";
+import type { Channel, GroupMember } from "@/lib/channels";
 
 export type { CompanyProfile };
 
@@ -20,7 +21,14 @@ export type ContactNote = {
 
 export type Contact = {
   id: string;
-  email: string;
+  /** Null for a WhatsApp-only lead or a WhatsApp group. */
+  email: string | null;
+  /** E.164, e.g. +6591234567. */
+  phone: string | null;
+  kind: "person" | "group";
+  whatsapp_group_id: string | null;
+  group_members: GroupMember[];
+  is_demo: boolean;
   name: string | null;
   domain: string | null;
   company_id: string | null;
@@ -58,7 +66,11 @@ export type Enquiry = {
   contact_id: string | null;
   received_at: string;
   message_id: string | null;
-  sender_email: string;
+  channel: Channel;
+  /** Null on WhatsApp messages. */
+  sender_email: string | null;
+  /** WhatsApp only. */
+  sender_phone: string | null;
   sender_name: string | null;
   sender_domain: string | null;
   recipient: string | null;
@@ -88,6 +100,7 @@ export type ContactWithRelations = Contact & {
     Enquiry,
     | "id" | "subject" | "priority" | "received_at" | "direction"
     | "body_plain" | "body_full" | "summary" | "sender_name" | "sender_email" | "recipient"
+    | "channel" | "sender_phone"
     | "suspected_phishing" | "phishing_reasoning"
   >[];
 };

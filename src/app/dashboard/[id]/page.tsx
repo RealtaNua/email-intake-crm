@@ -10,7 +10,8 @@ import {
   type ReplyResult,
 } from "../actions";
 import { LocalTime } from "@/components/local-time";
-import { MessageView } from "@/components/message-view";
+import { MessageView, ChannelTag } from "@/components/message-view";
+import { contactSubtitle, displayName, formatPhone, senderLabel } from "@/lib/channels";
 import { NextStep } from "@/components/next-step";
 import { isRealThread } from "@/lib/threads";
 import { RemarksForm } from "@/components/remarks-form";
@@ -79,7 +80,7 @@ export default async function ContactPage({
   const { data: colleagueData } = contact.company_id
     ? await supabase
         .from("contacts")
-        .select("id, name, email")
+        .select("id, name, email, phone")
         .eq("company_id", contact.company_id)
         .neq("id", contact.id)
     : { data: [] };
@@ -92,10 +93,10 @@ export default async function ContactPage({
           ← All contacts
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
-          {contact.name || contact.email}
+          {displayName(contact)}
         </h1>
         <div className="mt-0.5 flex flex-wrap items-center gap-3">
-          <p className="text-sm text-white/70">{contact.email}</p>
+          <p className="text-sm text-white/70">{contactSubtitle(contact)}</p>
           <LiveRecord contactId={id} />
         </div>
       </div>
@@ -141,21 +142,75 @@ export default async function ContactPage({
         }}
       />
 
+      {/* ── Group members (WhatsApp group leads) ────────────── */}
+      {contact.kind === "group" ? (
+        <section className="card mt-4 p-6">
+          <h2 className="text-sm font-semibold text-ink">Group members</h2>
+          {contact.group_members?.length ? (
+            <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+              {contact.group_members.map((m, i) => (
+                <li key={i} className="text-sm text-ink">
+                  {m.name ?? formatPhone(m.phone)}
+                  {m.name && m.phone ? (
+                    <span className="text-xs text-ink-muted"> · {formatPhone(m.phone)}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-ink-muted">Member list not available yet.</p>
+          )}
+        </section>
+      ) : null}
+
       {/* ── Company ─────────────────────────────────────────── */}
+      {contact.kind === "group" ? null : (
       <section className="card mt-4 p-6">
         <h2 className="text-sm font-semibold text-ink">Company</h2>
         {profile ? (
           <div className="mt-2 rounded-lg bg-slate-50 p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-sm font-medium text-slate-900">{profile.company_name}</p>
+              <p className="text-sm font-medium text-slate-900">
+                {profile.company_name ?? contact.companies?.domain}
+              </p>
               <span className="text-xs text-slate-400">{contact.companies?.domain}</span>
             </div>
-            <p className="mt-1.5 text-sm text-slate-700">{profile.what_they_do}</p>
-            <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600">
-              {profile.industry ? <div><dt className="inline text-slate-400">Industry: </dt><dd className="inline">{profile.industry}</dd></div> : null}
-              {profile.size_estimate ? <div><dt className="inline text-slate-400">Size: </dt><dd className="inline">{profile.size_estimate}</dd></div> : null}
-              {profile.location ? <div><dt className="inline text-slate-400">Location: </dt><dd className="inline">{profile.location}</dd></div> : null}
-            </dl>
+            {profile.looked_up_from === "none" ? (
+              <p className="mt-1.5 text-sm text-slate-500">
+                Their website couldn&apos;t be read, so nothing is filled in.
+              </p>
+            ) : (
+              <>
+                <p className={`mt-1.5 text-sm ${profile.what_they_do ? "text-slate-700" : "text-slate-400"}`}>
+                  {profile.what_they_do ?? "What they do: not stated on their website."}
+                </p>
+                <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600">
+                  <div>
+                    <dt className="inline text-slate-400">Industry: </dt>
+                    <dd className="inline">{profile.industry ?? <span className="text-slate-400">not stated</span>}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline text-slate-400">Location: </dt>
+                    <dd className="inline">{profile.location ?? <span className="text-slate-400">not stated</span>}</dd>
+                  </div>
+                  {profile.size_estimate ? <div><dt className="inline text-slate-400">Size: </dt><dd className="inline">{profile.size_estimate}</dd></div> : null}
+                </dl>
+              </>
+            )}
+            {profile.website ? (
+              <p className="mt-3 truncate border-t border-slate-200 pt-3 text-xs">
+                <span className="text-slate-400">
+                  {profile.looked_up_from === "demo" ? "Demo profile · " : "From "}
+                </span>
+                {profile.looked_up_from === "demo" ? (
+                  <span className="text-slate-400">{profile.website}</span>
+                ) : (
+                  <a href={profile.website} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-slate-700">
+                    {profile.website}
+                  </a>
+                )}
+              </p>
+            ) : null}
             {profile.recent_news?.length ? (
               <ul className="mt-3 space-y-1.5 border-t border-slate-200 pt-3">
                 {profile.recent_news.map((n, i) => (
@@ -183,7 +238,7 @@ export default async function ContactPage({
                   {colleagues.map((c) => (
                     <li key={c.id} className="text-xs">
                       <Link href={`/dashboard/${c.id}`} className="text-slate-600 hover:underline">
-                        {c.name || c.email}
+                        {displayName(c)}
                       </Link>
                     </li>
                   ))}
@@ -194,15 +249,18 @@ export default async function ContactPage({
         ) : (
           <p className="mt-2 text-sm text-slate-500">
             {!contact.company_id
-              ? "Personal email domain — no company to research."
+              ? contact.email
+                ? "Personal email domain — no company to look up."
+                : "WhatsApp only — no company on file."
               : contact.companies?.enrichment_status === "capped"
-                ? "Daily research limit reached."
+                ? "Daily lookup limit reached."
                 : contact.companies?.enrichment_status === "failed"
-                  ? `Research failed: ${contact.companies?.enrichment_error ?? "unknown error"}`
-                  : "Researching…"}
+                  ? `Lookup failed: ${contact.companies?.enrichment_error ?? "unknown error"}`
+                  : "Looking up…"}
           </p>
         )}
       </section>
+      )}
 
       {/* ── Notes ───────────────────────────────────────────────
           Model-written, unlike remarks above. Nothing writes here until
@@ -248,15 +306,18 @@ export default async function ContactPage({
                   <div className={`rounded-lg border p-4 ${outbound ? "border-slate-200 bg-slate-50" : "border-slate-200"}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="min-w-0 text-sm text-slate-800">
+                        <ChannelTag channel={message.channel} />
                         <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${outbound ? "bg-slate-100 text-slate-500" : "bg-brand/10 text-brand"}`}>
-                          {outbound ? "We" : "They"}
+                          {outbound ? "We" : contact.kind === "group" ? senderLabel(message) : "They"}
                         </span>
                         {outbound && message.origin ? (
                           <span className="mr-2 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-brand">
                             {ORIGIN_LABELS[message.origin] ?? message.origin}
                           </span>
                         ) : null}
-                        {message.summary || message.subject || "(no subject)"}
+                        {message.summary ||
+                          (message.channel === "whatsapp" ? message.body_plain : message.subject) ||
+                          "(no subject)"}
                       </p>
                       <span className="flex shrink-0 items-center gap-2">
                         {!outbound && message.suspected_phishing ? (
@@ -307,7 +368,9 @@ export default async function ContactPage({
                       <summary className="flex cursor-pointer items-start gap-1.5 text-xs text-slate-500 hover:text-slate-900">
                         <Chevron className="mt-0.5" />
                         <span className="min-w-0">
-                          {message.subject || "(no subject)"} — show full message
+                          {message.channel === "whatsapp"
+                            ? "Show message"
+                            : `${message.subject || "(no subject)"} — show full message`}
                         </span>
                       </summary>
                       <div className="mt-2">
@@ -320,15 +383,25 @@ export default async function ContactPage({
             })}
         </ol>
 
-        <ReplyComposer
-          to={contact.email}
-          defaultSubject={replySubject}
-          canSend={canSend}
-          action={async (_prev: ReplyResult, formData: FormData) => {
-            "use server";
-            return sendReply(id, _prev, formData);
-          }}
-        />
+        {/* Email only. The system never sends WhatsApp messages, so a lead
+            with no email address gets no composer at all. */}
+        {contact.email ? (
+          <ReplyComposer
+            to={contact.email}
+            defaultSubject={replySubject}
+            canSend={canSend}
+            action={async (_prev: ReplyResult, formData: FormData) => {
+              "use server";
+              return sendReply(id, _prev, formData);
+            }}
+          />
+        ) : (
+          <p className="mt-4 rounded-xl bg-page p-4 text-xs text-ink-muted">
+            This lead is on WhatsApp only. Reply from WhatsApp on your phone; the
+            reply appears here once it&apos;s connected. This app never sends
+            WhatsApp messages.
+          </p>
+        )}
 
         {/* Still needed, and not made redundant by the composer above: a reply
             given by phone, WhatsApp or in person never existed as an email, so

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { LocalTime } from "@/components/local-time";
-import { MessageView } from "@/components/message-view";
+import { MessageView, ChannelTag } from "@/components/message-view";
+import { channelSplit, contactSubtitle, displayName, senderLabel } from "@/lib/channels";
 import { NextStep } from "@/components/next-step";
 import { StatTile } from "@/components/stat-tile";
 import { Chevron } from "@/components/chevron";
@@ -16,6 +17,12 @@ import {
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+/** A WhatsApp line with no AI summary shows its own text, cut to one line. */
+function truncate(text: string | null, max = 140): string {
+  const t = (text ?? "").replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+}
 
 /** One group of next-step lines, each anchoring down to its contact's card. */
 function NextStepGroup({
@@ -51,7 +58,7 @@ function NextStepGroup({
                           ⚠️{" "}
                         </span>
                       ) : null}
-                      {contact.name || contact.email}
+                      {displayName(contact)}
                     </span>
                     <span className="block truncate text-xs text-ink-muted">{contact.next_step}</span>
                   </span>
@@ -74,7 +81,7 @@ export default async function DashboardPage() {
   // why this reads from contacts rather than from the message log.
   const { data, error } = await supabase
     .from("contacts")
-    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, body_plain, body_full, summary, sender_name, sender_email, recipient, suspected_phishing, phishing_reasoning )")
+    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning )")
     .order("last_seen_at", { ascending: false })
     .limit(100);
 
@@ -97,7 +104,7 @@ export default async function DashboardPage() {
   // Both reads below are narrow — a few columns, no bodies, no joins.
   const [{ data: stateRows }, { data: messageRows }] = await Promise.all([
     supabase.from("contacts").select("id, conversation_status"),
-    supabase.from("enquiries").select("contact_id, direction, priority, received_at"),
+    supabase.from("enquiries").select("contact_id, direction, channel, priority, received_at"),
   ]);
 
   // If either read fails, fall back to the contacts already in hand rather than
@@ -109,6 +116,7 @@ export default async function DashboardPage() {
       (c.enquiries ?? []).map((e) => ({
         contact_id: c.id,
         direction: e.direction,
+        channel: e.channel,
         priority: e.priority,
         received_at: e.received_at,
       })),
@@ -127,6 +135,7 @@ export default async function DashboardPage() {
   const urgent = attention.filter((level) => level === "urgent").length;
   const highPriority = attention.filter((level) => level === "high").length;
   const messages = allMessages.length;
+  const split = channelSplit(allMessages);
 
   // Every outstanding next step, in one place, split by whose turn it is —
   // the same judgement the badges below use, so this panel and the list it
@@ -155,7 +164,7 @@ export default async function DashboardPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-white">Leads</h1>
           <p className="mt-0.5 text-sm text-white/70">
-            Inbound to intake@mg.storyworks.asia
+            Email to intake@mg.storyworks.asia and WhatsApp
           </p>
         </div>
       </div>
@@ -170,7 +179,12 @@ export default async function DashboardPage() {
           accent="orange"
           hint="Important, not due today"
         />
-        <StatTile label="Messages" value={messages} accent="slate" hint="Both directions" />
+        <StatTile
+          label="Messages"
+          value={messages}
+          accent="slate"
+          hint={`${split.email} email · ${split.whatsapp} WhatsApp`}
+        />
       </div>
 
       {outstanding.length > 0 ? (
@@ -214,9 +228,9 @@ export default async function DashboardPage() {
                       href={`/dashboard/${contact.id}`}
                       className="text-base font-semibold text-ink hover:text-brand"
                     >
-                      {contact.name || contact.email}
+                      {displayName(contact)}
                     </Link>
-                    <p className="mt-0.5 text-sm text-ink-muted">{contact.email}</p>
+                    <p className="mt-0.5 text-sm text-ink-muted">{contactSubtitle(contact)}</p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
@@ -255,17 +269,19 @@ export default async function DashboardPage() {
                   </div>
                 ) : null}
 
-                {profile ? (
+                {profile && (profile.company_name || profile.industry) ? (
                   <p className="mt-3 text-sm text-ink">
-                    <span className="font-medium">{profile.company_name}</span>
+                    <span className="font-medium">{profile.company_name ?? contact.domain}</span>
                     {profile.industry ? (
                       <span className="text-ink-muted"> · {profile.industry}</span>
                     ) : null}
                   </p>
                 ) : contact.company_id ? (
-                  <p className="mt-3 text-xs text-ink-muted">Researching {contact.domain}…</p>
-                ) : (
+                  <p className="mt-3 text-xs text-ink-muted">Looking up {contact.domain}…</p>
+                ) : contact.kind === "group" ? null : contact.email ? (
                   <p className="mt-3 text-xs text-ink-muted">Personal email domain</p>
+                ) : (
+                  <p className="mt-3 text-xs text-ink-muted">WhatsApp only · no company on file</p>
                 )}
 
                 <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
@@ -302,15 +318,24 @@ export default async function DashboardPage() {
                             <summary className="flex cursor-pointer items-start gap-1.5 text-sm text-ink hover:text-brand">
                               <Chevron />
                               <span className="min-w-0">
+                                <ChannelTag channel={message.channel} />
                                 <span className={outbound ? "text-ink-muted" : "font-medium text-brand"}>
-                                  {outbound ? "We: " : "They: "}
+                                  {outbound
+                                    ? "We: "
+                                    : contact.kind === "group"
+                                      ? `${senderLabel(message)}: `
+                                      : "They: "}
                                 </span>
                                 {message.suspected_phishing ? (
                                   <span title={message.phishing_reasoning ?? "Suspected phishing"} aria-label="Suspected phishing">
                                     ⚠️{" "}
                                   </span>
                                 ) : null}
-                                {message.summary || message.subject || "(no subject)"}
+                                {message.summary ||
+                                  (message.channel === "whatsapp"
+                                    ? truncate(message.body_plain)
+                                    : message.subject) ||
+                                  "(no subject)"}
                               </span>
                             </summary>
                             <div className="mt-2">

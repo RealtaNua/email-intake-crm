@@ -2,8 +2,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireEnv } from "@/lib/env";
 
-/** Enrichment and classification both run on this model. */
+/** Classification runs on this model (the owner's choice). */
 export const MODEL = "claude-opus-5";
+
+/**
+ * The company lookup runs on the smallest model. It only reads one web page
+ * and copies out a few facts, which are then checked against the page.
+ * Chosen by the owner on 4 Dec 2026 over the earlier Opus deep research.
+ */
+export const LOOKUP_MODEL = "claude-haiku-5-5";
 
 export function createClaudeClient() {
   return new Anthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") });
@@ -48,6 +55,8 @@ export async function claimClaudeCall(): Promise<boolean> {
 const RATES: Record<string, { input: number; output: number; cacheRead: number }> = {
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5 },
   "claude-sonnet-5": { input: 3, output: 15, cacheRead: 0.3 },
+  // Up to 100K-token prompts. The lookup's prompts are a few thousand tokens.
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
 };
 
 export type CallPurpose =

@@ -1,25 +1,29 @@
 import { LocalTime } from "@/components/local-time";
+import { formatPhone, senderLabel } from "@/lib/channels";
 
 type Message = {
   direction: "inbound" | "outbound";
+  channel?: "email" | "whatsapp" | null;
   subject: string | null;
   body_plain: string | null;
   body_full?: string | null;
   sender_name: string | null;
-  sender_email: string;
+  sender_email: string | null;
+  sender_phone?: string | null;
   recipient: string | null;
   received_at: string;
 };
 
 /**
- * Renders a stored message the way an email actually looks: header block,
- * body, sign-off.
+ * Renders a stored message the way it actually looked: an email as an email
+ * (header block, body, sign-off), a WhatsApp message as a chat message
+ * (sender, time, text).
  *
  * No model call is involved. Every field here was captured at intake.
  *
- * The body prefers body_full (unstripped, keeps the sender's own sign-off)
- * and falls back to body_plain (Mailgun's stripped-text) for messages stored
- * before body_full existed, or ones logged by hand.
+ * The email body prefers body_full (unstripped, keeps the sender's own
+ * sign-off) and falls back to body_plain (Mailgun's stripped-text) for
+ * messages stored before body_full existed, or ones logged by hand.
  *
  * The attribution line is added only when the body does not already end with
  * the sender's own sign-off. Appending "Thanks and regards, X" to a message
@@ -28,7 +32,24 @@ type Message = {
  */
 export function MessageView({ message }: { message: Message }) {
   const body = (message.body_full || message.body_plain || "").trim();
-  const who = message.sender_name || message.sender_email;
+  const who = senderLabel(message);
+
+  if (message.channel === "whatsapp") {
+    return (
+      <div className="rounded-lg bg-slate-50 p-4 text-sm">
+        <p className="text-xs text-slate-500">
+          <span className="font-medium text-slate-700">{who}</span>
+          {message.sender_name && message.sender_phone ? ` · ${formatPhone(message.sender_phone)}` : ""}
+          {" · "}
+          <LocalTime iso={message.received_at} />
+          {" · WhatsApp"}
+        </p>
+        <div className="mt-2 whitespace-pre-wrap font-sans text-slate-700">
+          {body || "(empty message)"}
+        </div>
+      </div>
+    );
+  }
 
   // Cheap check: does the closing already name them?
   const tail = body.slice(-160).toLowerCase();
@@ -44,7 +65,7 @@ export function MessageView({ message }: { message: Message }) {
         <dt className="text-slate-400">From</dt>
         <dd className="truncate text-slate-600">
           {message.sender_name ? `${message.sender_name} ` : ""}
-          &lt;{message.sender_email}&gt;
+          {message.sender_email ? <>&lt;{message.sender_email}&gt;</> : null}
         </dd>
 
         {message.recipient ? (
@@ -70,5 +91,18 @@ export function MessageView({ message }: { message: Message }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The small channel tag on a timeline line. Neutral grey on purpose: every
+ * colour in this app already means something (CLAUDE.md, "Colour carries
+ * meaning"), and the channel is metadata, not a status.
+ */
+export function ChannelTag({ channel }: { channel?: string | null }) {
+  return (
+    <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 align-[1px] text-[10px] font-medium uppercase tracking-wide text-slate-500">
+      {channel === "whatsapp" ? "WhatsApp" : "Email"}
+    </span>
   );
 }
