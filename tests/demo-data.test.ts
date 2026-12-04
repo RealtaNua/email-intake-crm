@@ -48,10 +48,13 @@ describe("demo data", () => {
     }
   });
 
-  it("needs a modest number of AI calls (well under the daily cap of 25)", () => {
-    const { toClassify } = planDemo(new Date(Date.UTC(2026, 11, 4, 6)));
-    expect(toClassify.size).toBeGreaterThan(5);
-    expect(toClassify.size).toBeLessThanOrEqual(20);
+  it("needs one AI check per lead, on its latest message", () => {
+    const { messages, toClassify } = planDemo(new Date(Date.UTC(2026, 11, 4, 6)));
+    expect(toClassify.size).toBe(DEMO_CONTACTS.length);
+    for (const c of DEMO_CONTACTS) {
+      const mine = messages.filter((m) => m.contact === c.key).sort((a, b) => a.received_at.localeCompare(b.received_at));
+      expect(toClassify.has(mine[mine.length - 1].id), c.key).toBe(true);
+    }
   });
 
   it("dates messages in Singapore time", () => {

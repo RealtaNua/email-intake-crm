@@ -10,7 +10,7 @@
  * Used by scripts/seed-demo.ts; checked by tests/demo-data.test.ts.
  */
 import type { CompanyProfile } from "../src/lib/enrichment";
-import { burstEnds, burstGapMinutes, type Channel, type GroupMember } from "../src/lib/channels";
+import type { Channel, GroupMember } from "../src/lib/channels";
 
 export type DemoCompany = { domain: string; profile: CompanyProfile };
 
@@ -265,17 +265,21 @@ export function planDemo(now: Date) {
     received_at: demoTimestamp(now, m.daysAgo, m.time, i),
   }));
 
-  const gap = burstGapMinutes();
+  // One AI check per lead, on its latest message: that is what sets the
+  // lead's status, priority and next step (owner's choice, 4 Dec 2026, to keep
+  // reloads cheap). Earlier messages show their subject or text instead of an
+  // AI summary. If the latest message is ours, the latest one they sent is
+  // checked too, so the lead still gets a priority.
   const toClassify = new Set<string>();
   for (const contact of DEMO_CONTACTS) {
-    const thread = messages.filter((m) => m.contact === contact.key);
-    const sorted = [...thread].sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at));
+    const sorted = messages
+      .filter((m) => m.contact === contact.key)
+      .sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at));
     const latest = sorted[sorted.length - 1];
-    // Every inbound email and every WhatsApp burst gets its own judgement.
-    // Our own messages only need one when they are the latest, since that is
-    // when they decide whose turn it is.
-    for (const m of burstEnds(thread, gap)) {
-      if (m.direction === "inbound" || m.id === latest?.id) toClassify.add(m.id);
+    if (latest) toClassify.add(latest.id);
+    if (latest?.direction === "outbound") {
+      const lastInbound = sorted.filter((m) => m.direction === "inbound").pop();
+      if (lastInbound) toClassify.add(lastInbound.id);
     }
   }
   return { messages, toClassify };

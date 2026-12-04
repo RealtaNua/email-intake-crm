@@ -6,8 +6,8 @@
  *   npx tsx scripts/seed-demo.ts --classify # run the AI status on demo messages still pending
  *   npx tsx scripts/seed-demo.ts --clear    # delete every demo lead (is_demo = true) and demo company
  *
- * COST: --classify makes one Claude call per message that ends a burst (about
- * 15 calls, roughly US$1 at the current model). It counts against the daily
+ * COST: --classify makes one Claude call per lead, on its latest message
+ * (8 calls, roughly US$0.30 at the current model). It counts against the daily
  * cap and stops cleanly when the cap is reached; run it again the next day to
  * finish. Get the owner's permission before running it, as with reprocess.ts.
  *

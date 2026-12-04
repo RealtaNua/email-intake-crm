@@ -78,8 +78,8 @@ Added after the fact, in response to how the thing actually behaved:
   there. Empty fields show as "not stated". Recent news and size are gone.
 - **Sales-demo seed** (`scripts/seed-demo.ts`, data in `scripts/demo-data.ts`).
   Eight fictional leads on reserved `.example` domains, all `is_demo = true`.
-  `--write` inserts, `--classify` runs the real AI status (about 15 calls, ask
-  first), `--clear` removes only demo rows.
+  `--write` inserts, `--classify` runs the real AI status (8 calls, one per
+  lead, ask first), `--clear` removes only demo rows.
 - **Unit tests** with Vitest (`npm test`): the no-made-up-details check, burst
   grouping, the WhatsApp prompt, demo-data validity.
 
