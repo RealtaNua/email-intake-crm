@@ -142,8 +142,12 @@ Each cost real time. Full write-ups in `TROUBLESHOOTING.md`.
    are IPv6-only and refused from this machine.
 5. **Middleware uses `getUser()`, never `getSession()`.** The latter only reads a
    cookie, which a client can forge.
-6. **The middleware matcher excludes `/api/inbound`** — that endpoint authenticates
-   by HMAC signature, not a session.
+6. **The middleware matcher excludes `/api/inbound` and `/api/whatsapp`** — the first
+   authenticates by HMAC signature, the second (`POST /api/whatsapp/classify`, called by the
+   WhatsApp ingest service on Railway) by the `WHATSAPP_CLASSIFY_SECRET` bearer token.
+   WhatsApp messages are written into contacts/enquiries by that service through the
+   restricted `wa_ingest` database login (migration 0016); its own tables are in schema `wa`.
+   `public.whatsapp_status` drives the header's "WhatsApp stopped" chip (R14).
 7. **Invite-only (since 2026-12-04, migration 0015).** There is no sign-up in the app,
    and public sign-up must stay off in Supabase Auth settings. Being logged in is not
    enough: the email must be in `public.app_users` (manage with

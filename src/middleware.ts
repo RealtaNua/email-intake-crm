@@ -53,9 +53,11 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except static assets and the inbound webhook. The webhook
-    // authenticates with an HMAC signature, not a session — running it through
+    // Everything except static assets and the machine-to-machine endpoints
+    // (Mailgun webhook, WhatsApp classify). The webhook
+    // authenticates with an HMAC signature, the classify endpoint with a shared
+    // secret, not a session — running them through
     // session middleware would be pointless overhead.
-    "/((?!_next/static|_next/image|favicon.ico|api/inbound).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/inbound|api/whatsapp).*)",
   ],
 };

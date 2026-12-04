@@ -249,9 +249,11 @@ All secrets are in `.env.local` (gitignored) and in Vercel production + preview.
 | `SUPABASE_DB_PASSWORD` | set (local only; CLI migrations) |
 | `ANTHROPIC_API_KEY` | set |
 | `MAILGUN_SIGNING_KEY` / `_API_KEY` / `_DOMAIN` / `_REGION` | set |
-| `OWNER_EMAILS` | `chinsiongk@gmail.com` — enables BCC reply capture |
+| `OWNER_EMAILS` | set (owner's address) — enables BCC reply capture |
 | `MAILGUN_FROM` | **not set**, and optional — defaults to `intake@<MAILGUN_DOMAIN>` |
 | `ENRICHMENT_DAILY_CAP` | 25 |
+| `WHATSAPP_CLASSIFY_SECRET` | **not set yet** (step 3b deploy). Shared with the WhatsApp ingest service; without it `/api/whatsapp/classify` answers 503 |
+| `WHATSAPP_QUIET_HOURS` | optional, default 24 — header turns amber after this long with no WhatsApp events |
 
 ⚠️ The Mailgun API key was pasted into a chat transcript during setup and should be
 rotated. Its only remaining use is reading routes, so rotating it is low risk.

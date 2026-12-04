@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createServerSupabase, getUser } from "@/lib/supabase/server";
 import { NavLink } from "@/components/nav-link";
 import { isInvited } from "@/lib/auth";
+import { LocalTime } from "@/components/local-time";
+import { whatsappHealth, type WhatsAppStatusRow } from "@/lib/whatsapp-status";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,15 @@ export default async function DashboardLayout({
     .select("cost_usd")
     .gte("created_at", startOfDayUtc.toISOString());
   const spentToday = (todaysCalls ?? []).reduce((sum, c) => sum + Number(c.cost_usd), 0);
+
+  // R14: make a stopped WhatsApp connection visible. Hidden until WhatsApp has
+  // been connected at least once.
+  const { data: waStatus } = await supabase
+    .from("whatsapp_status")
+    .select("status, status_changed_at, last_event_at, last_message_at")
+    .maybeSingle();
+  // Request time, for "how long since"; not formatted here (see LocalTime).
+  const whatsapp = whatsappHealth((waStatus as WhatsAppStatusRow | null) ?? null, new Date());
 
   const initial = (user.email ?? "?").charAt(0).toUpperCase();
 
@@ -48,6 +59,26 @@ export default async function DashboardLayout({
             </nav>
 
             <div className="ml-auto flex items-center gap-3">
+              {whatsapp ? (
+                <span
+                  role={whatsapp.tone === "ok" ? undefined : "alert"}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium backdrop-blur ${
+                    whatsapp.tone === "down"
+                      ? "bg-red-600 text-white"
+                      : whatsapp.tone === "warn"
+                        ? "bg-amber-300 text-ink"
+                        : "bg-white/15 text-white"
+                  }`}
+                >
+                  {whatsapp.label}
+                  {whatsapp.lastMessageAt ? (
+                    <>
+                      {" · last message "}
+                      <LocalTime iso={whatsapp.lastMessageAt} variant="relative" />
+                    </>
+                  ) : null}
+                </span>
+              ) : null}
               <Link
                 href="/dashboard/usage"
                 title="Claude spend today"
