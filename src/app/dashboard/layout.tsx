@@ -3,6 +3,7 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { createServerSupabase, getUser } from "@/lib/supabase/server";
 import { NavLink } from "@/components/nav-link";
+import { isInvited } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function DashboardLayout({
   const supabase = await createServerSupabase();
   const { data: { user } } = await getUser();
   if (!user) redirect("/login");
+  const invited = await isInvited();
 
   const startOfDayUtc = new Date();
   startOfDayUtc.setUTCHours(0, 0, 0, 0);
@@ -83,7 +85,22 @@ export default async function DashboardLayout({
       </div>
 
       {/* Pulled up over the gradient. */}
-      <div className="mx-auto -mt-20 max-w-5xl px-6 pb-16">{children}</div>
+      <div className="mx-auto -mt-20 max-w-5xl px-6 pb-16">
+        {invited ? (
+          children
+        ) : (
+          // The database already hides every row from an uninvited account;
+          // this says why the screens are empty instead of leaving people
+          // guessing.
+          <section className="card p-6">
+            <h1 className="text-base font-semibold text-ink">This account isn&apos;t invited yet</h1>
+            <p className="mt-2 text-sm text-ink-muted">
+              You&apos;re signed in as {user.email}, but this dashboard is invite-only. Ask the
+              owner to add this email address, then sign in again.
+            </p>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

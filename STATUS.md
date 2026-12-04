@@ -258,6 +258,11 @@ rotated. Its only remaining use is reading routes, so rotating it is low risk.
 
 ## Auth state
 
+- **Invite-only since 2026-12-04** (migration 0015): sign-up removed from the app,
+  data limited to emails in `app_users` (the three existing accounts were kept), spend-cap
+  functions no longer callable from the browser. Public sign-up must also be off in
+  Supabase → Authentication → Sign In / Providers.
+
 - Google sign-in: working (`chinsiongk@gmail.com`)
 - Email/password: working (`cskoh@webfirestudios.com`, `cskoh@storyworks.asia`)
 - Password reset: working, exercised end to end on 2026-09-07

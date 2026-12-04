@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerSupabase } from "@/lib/supabase/server";
+import { getInvitedUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enrichCompany } from "@/lib/enrichment";
 import { classifyEnquiry } from "@/lib/classification";
@@ -17,9 +17,8 @@ import { isRealThread } from "@/lib/threads";
  * a timeout) otherwise leaves a record permanently blank with no way back.
  */
 export async function reprocessContact(contactId: string) {
-  const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not authenticated");
+  const user = await getInvitedUser();
+  if (!user) throw new Error("Not signed in, or this account is not invited.");
 
   const admin = createAdminClient();
 
@@ -50,9 +49,8 @@ export async function reprocessContact(contactId: string) {
 export async function reprocessEnquiry(enquiryId: string) {
   // Server actions are publicly callable endpoints. The auth check is not
   // optional — without it, anyone who can guess an id can spend Claude credit.
-  const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not authenticated");
+  const user = await getInvitedUser();
+  if (!user) throw new Error("Not signed in, or this account is not invited.");
 
   const admin = createAdminClient();
   await admin
@@ -81,9 +79,8 @@ export async function sendReply(
   _prev: ReplyResult,
   formData: FormData,
 ): Promise<ReplyResult> {
-  const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { status: "error", message: "Not signed in." };
+  const user = await getInvitedUser();
+  if (!user) return { status: "error", message: "Not signed in, or this account is not invited." };
 
   const body = String(formData.get("body") ?? "").trim();
   const subject = String(formData.get("subject") ?? "").trim();
@@ -173,9 +170,8 @@ export async function sendReply(
 
 /** Record a reply sent elsewhere, so the thread shows both sides. */
 export async function logReply(contactId: string, formData: FormData) {
-  const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("Not authenticated");
+  const user = await getInvitedUser();
+  if (!user) throw new Error("Not signed in, or this account is not invited.");
 
   const body = String(formData.get("body") ?? "").trim();
   const subject = String(formData.get("subject") ?? "").trim() || "(reply)";
@@ -226,9 +222,8 @@ export async function saveRemarks(
   _prev: RemarksResult,
   formData: FormData,
 ): Promise<RemarksResult> {
-  const supabase = await createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { status: "error", message: "Not signed in." };
+  const user = await getInvitedUser();
+  if (!user) return { status: "error", message: "Not signed in, or this account is not invited." };
 
   const remarks = String(formData.get("remarks") ?? "").trim();
   const admin = createAdminClient();

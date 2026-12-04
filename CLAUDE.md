@@ -144,9 +144,14 @@ Each cost real time. Full write-ups in `TROUBLESHOOTING.md`.
    cookie, which a client can forge.
 6. **The middleware matcher excludes `/api/inbound`** — that endpoint authenticates
    by HMAC signature, not a session.
-7. **Supabase `signUp` returns success for an existing email**, by design, so the
-   endpoint cannot enumerate addresses. The real outcome is an empty `identities`
-   array. Sign-in can also return no error *and* no session.
+7. **Invite-only (since 2026-12-04, migration 0015).** There is no sign-up in the app,
+   and public sign-up must stay off in Supabase Auth settings. Being logged in is not
+   enough: the email must be in `public.app_users` (manage with
+   `npx tsx scripts/invite.ts`). Every RLS policy uses `public.is_invited()`, and every
+   server action calls `getInvitedUser()` from `src/lib/auth.ts`, because actions use the
+   admin client and RLS does not protect them. `tests/rls-invite-only.test.ts` proves
+   anonymous and uninvited requests see nothing; new tables need adding to it. Sign-in
+   can return no error *and* no session.
 8. **Never format a timestamp in a server component.** They render in the server's
    timezone (UTC on Vercel). Use `<LocalTime>`, which emits a timezone-independent
    fallback on the server *and* the first client render, then swaps to local in an
@@ -234,7 +239,7 @@ Each cost real time. Full write-ups in `TROUBLESHOOTING.md`.
    breach it. It **fails closed**. The daily counter stays separate from the call log
    because the claim must remain one cheap statement.
 7. **RLS is the real security boundary.** The dashboard reads as the logged-in user
-   via the anon key. `authenticated` has select and update but deliberately **no
+   via the anon key. Invited `authenticated` users have select and update but deliberately **no
    insert or delete** — rows come only from the webhook via `service_role`.
 8. **Sender history is split** into same-address and same-domain. Merging them would
    imply a relationship with someone who has never written.
@@ -362,7 +367,7 @@ src/
   middleware.ts               Session refresh + /dashboard gating
   app/
     page.tsx                  Landing
-    login/page.tsx            Google + email/password (sign-up and sign-in)
+    login/page.tsx            Google + email/password sign-in, reset (no sign-up)
     auth/callback|signout     OAuth exchange, sign out
     dashboard/layout.tsx      Gradient header, nav, spend, auth check
     dashboard/page.tsx        Contact list with timelines

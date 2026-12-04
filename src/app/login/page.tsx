@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type Mode = "signin" | "signup" | "reset";
+// No sign-up: the dashboard is invite-only. Accounts are created by the owner.
+type Mode = "signin" | "reset";
 
 function LoginForm() {
   const router = useRouter();
@@ -50,40 +51,6 @@ function LoginForm() {
         "If that address has an account, a reset link is on its way. " +
           "Allow a few minutes, and check spam.",
       );
-    }
-
-    if (mode === "signup") {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
-      });
-      setBusy(false);
-
-      if (error) return setError(error.message);
-
-      // Supabase deliberately returns success for an email that already exists,
-      // to avoid leaking which addresses are registered. It signals the real
-      // outcome by returning an empty identities array. Without this branch the
-      // UI claims a new account was created when nothing happened.
-      if (data.user && data.user.identities?.length === 0) {
-        return setNotice(
-          "An account with this email already exists. Try signing in, or reset the password if you have forgotten it.",
-        );
-      }
-
-      // If the project requires email confirmation there is no session yet.
-      // Handling both settings means this works whichever way the Supabase
-      // project is configured, instead of silently doing nothing.
-      if (!data.session) {
-        return setNotice(
-          "Account created. Check your inbox for a confirmation link, then sign in. " +
-            "If nothing arrives within a minute, check spam — confirmation email delivery is a known weak point.",
-        );
-      }
-      router.push(next);
-      router.refresh();
-      return;
     }
 
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -149,7 +116,7 @@ function LoginForm() {
         <span className="text-[15px] font-semibold tracking-tight text-ink">Intake&nbsp;CRM</span>
       </Link>
       <h1 className="text-xl font-semibold tracking-tight text-ink">
-        {mode === "signin" ? "Sign in" : mode === "signup" ? "Create an account" : "Reset your password"}
+        {mode === "signin" ? "Sign in" : "Reset your password"}
       </h1>
       <p className="mt-1 text-sm text-ink-muted">
         {mode === "reset"
@@ -196,7 +163,7 @@ function LoginForm() {
           <label htmlFor="password" className="block text-sm font-medium text-ink">Password</label>
           <input
             id="password" type="password" required minLength={6}
-            autoComplete={mode === "signup" ? "new-password" : "current-password"}
+            autoComplete="current-password"
             value={password} onChange={(e) => setPassword(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2.5 text-sm outline-none transition-colors focus:border-brand focus:bg-white"
           />
@@ -230,21 +197,25 @@ function LoginForm() {
             ? "Working…"
             : mode === "signin"
               ? "Sign in"
-              : mode === "signup"
-                ? "Create account"
-                : "Send reset link"}
+              : "Send reset link"}
         </button>
       </form>
 
       <p className="mt-6 text-center text-sm text-ink-muted">
-        {mode === "signin" ? "No account yet?" : mode === "signup" ? "Already have an account?" : "Remembered it?"}{" "}
-        <button
-          type="button"
-          onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(null); setNotice(null); }}
-          className="font-medium text-brand hover:underline"
-        >
-          {mode === "signin" ? "Create one" : "Sign in"}
-        </button>
+        {mode === "signin" ? (
+          "Access is by invitation only."
+        ) : (
+          <>
+            Remembered it?{" "}
+            <button
+              type="button"
+              onClick={() => { setMode("signin"); setError(null); setNotice(null); }}
+              className="font-medium text-brand hover:underline"
+            >
+              Sign in
+            </button>
+          </>
+        )}
       </p>
 
       <p className="mt-4 text-center text-xs text-ink-muted">
