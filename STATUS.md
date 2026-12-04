@@ -263,8 +263,8 @@ rotated. Its only remaining use is reading routes, so rotating it is low risk.
   functions no longer callable from the browser. Public sign-up must also be off in
   Supabase → Authentication → Sign In / Providers.
 
-- Google sign-in: working (`chinsiongk@gmail.com`)
-- Email/password: working (`cskoh@webfirestudios.com`, `cskoh@storyworks.asia`)
+- Google sign-in: working (one account)
+- Email/password: working (two accounts)
 - Password reset: working, exercised end to end on 2026-09-07
 - Email confirmation is **enabled**; delivery works but takes ~3 minutes
 - Disabling confirmation would only affect *new* sign-ups — existing unconfirmed
