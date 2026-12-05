@@ -6,7 +6,7 @@ this file holds everything that changes.
 
 **Keep it current.** It is loaded as fact, so anything stale here is read as true.
 
-Last updated: 2026-12-05 · 17 migrations (0017 on branch `feature/burst-rows-and-merge`, not yet applied)
+Last updated: 2026-12-05 · 17 migrations, all applied to the live database
 
 ---
 
@@ -170,11 +170,10 @@ though its columns existed — that push applied it idempotently.
   fact that the visible contacts are synthetic. Keep it true: it describes the
   system as it behaves, so a change to the data flow is a change to that page.
 
-- **One timeline row per WhatsApp burst** (5 Dec 2026, branch
-  `feature/burst-rows-and-merge`). The row shows the burst's AI summary (written
+- **One timeline row per WhatsApp burst** (live 5 Dec 2026, PR #2). The row shows the burst's AI summary (written
   on its last message) with a message count; the original lines open underneath.
   Display only, driven by `timelineRows()` in `channels.ts`.
-- **Merge two contacts that are the same person** (5 Dec 2026, same branch,
+- **Merge two contacts that are the same person** (live 5 Dec 2026, PR #2,
   migration `0017`). "Merge with another contact" on the record page: likely
   matches by name first (`similar-contacts.ts`, no AI), plus a search box; one
   contact per merge, confirmed in a dialog. `merge_contacts()` moves messages and
@@ -182,8 +181,8 @@ though its columns existed — that push applied it idempotently.
   `contact_merges`, and sets its `merged_into` (hidden everywhere). Then one AI
   call re-reads the combined thread through its newest message. Owner's choices:
   manual only, and suggestions only inside the picker, never on the cards.
-  ⚠️ `0017` is **not yet applied** to the live database, and the WhatsApp ingest
-  service's matching change (follows `merged_into`) needs it before deploying.
+  `0017` is applied live, and the WhatsApp ingest service follows `merged_into`
+  (deployed the same day).
 
 ## Current data
 
