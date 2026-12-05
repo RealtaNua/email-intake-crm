@@ -204,3 +204,92 @@ describe("invite-only database access", () => {
     );
   });
 });
+
+describe("merging two contacts (same person)", () => {
+  // Runs as the owner inside a transaction that is rolled back, like asRole.
+  async function inTx<T>(fn: () => Promise<T>): Promise<T> {
+    await db.query("begin");
+    try {
+      return await fn();
+    } finally {
+      await db.query("rollback");
+    }
+  }
+  const seed = `
+    insert into public.contacts (id, email, name, domain, remarks, total_received, first_seen_at, last_seen_at)
+      values ('00000000-0000-0000-0000-00000000000e', 'cs@mail.example', 'CS Koh', 'mail.example', 'Met at a talk', 100,
+              '2026-08-27', '2026-12-05');
+    insert into public.contacts (id, phone, name, first_seen_at, last_seen_at)
+      values ('00000000-0000-0000-0000-00000000000a', '+6590000009', 'CS KOH', '2026-12-04', '2026-12-04');
+    insert into public.enquiries (contact_id, sender_email, subject, body_plain)
+      values ('00000000-0000-0000-0000-00000000000e', 'cs@mail.example', 'Workshop', 'brief');
+    insert into public.enquiries (contact_id, channel, sender_phone, body_plain, message_id)
+      values ('00000000-0000-0000-0000-00000000000a', 'whatsapp', '+6590000009', 'hi', 'whatsapp:m1'),
+             ('00000000-0000-0000-0000-00000000000a', 'whatsapp', '+6590000009', 'for 20', 'whatsapp:m2');`;
+  const E = "00000000-0000-0000-0000-00000000000e";
+  const W = "00000000-0000-0000-0000-00000000000a";
+
+  it("moves every message onto the kept record, which now has both the email and the phone", async ({ skip }) => {
+    if (!reachable) skip();
+    await inTx(async () => {
+      await db.query(seed);
+      await db.query("select public.merge_contacts($1, $2, 'owner')", [W, E]);
+      const kept = (await db.query("select * from public.contacts where id = $1", [W])).rows[0];
+      expect([kept.email, kept.phone, kept.name, kept.domain, kept.remarks]).toEqual(
+        ["cs@mail.example", "+6590000009", "CS KOH", "mail.example", "Met at a talk"]);
+      expect(Number(kept.total_received)).toBe(100);
+      expect(new Date(kept.first_seen_at).toISOString().slice(0, 10)).toBe("2026-08-27");
+      const counts = await db.query(
+        "select contact_id, count(*)::int n from public.enquiries where contact_id in ($1, $2) group by contact_id", [W, E]);
+      expect(counts.rows).toEqual([{ contact_id: W, n: 3 }]);
+      const gone = (await db.query("select email, phone, merged_into from public.contacts where id = $1", [E])).rows[0];
+      expect(gone).toEqual({ email: null, phone: null, merged_into: W });
+      const log = (await db.query("select absorbed_row->>'email' email, cardinality(moved_messages) n from public.contact_merges")).rows;
+      expect(log).toEqual([{ email: "cs@mail.example", n: 1 }]);
+    });
+  });
+
+  it("refuses two different email addresses, and changes nothing", async ({ skip }) => {
+    if (!reachable) skip();
+    await inTx(async () => {
+      await db.query(seed);
+      await db.query(`update public.contacts set email = 'other@mail.example' where id = '${W}'`);
+      await db.query("savepoint s");
+      await expect(db.query("select public.merge_contacts($1, $2, 'owner')", [W, E])).rejects.toThrow(/both contacts have an email/);
+      await db.query("rollback to savepoint s");
+      const n = await db.query("select count(*)::int n from public.enquiries where contact_id = $1", [W]);
+      expect(n.rows[0].n).toBe(2);
+    });
+  });
+
+  it("refuses groups, demo-with-real, and a contact merged before", async ({ skip }) => {
+    if (!reachable) skip();
+    await inTx(async () => {
+      await db.query(seed);
+      const attempt = async (sql: string, msg: RegExp) => {
+        await db.query("savepoint s");
+        await db.query(sql);
+        await expect(db.query("select public.merge_contacts($1, $2, 'owner')", [W, E])).rejects.toThrow(msg);
+        await db.query("rollback to savepoint s");
+      };
+      await attempt(`update public.contacts set kind = 'group', whatsapp_group_id = 'g@g.us' where id = '${W}'`, /only people/);
+      await attempt(`update public.contacts set is_demo = true where id = '${W}'`, /demo/);
+      await attempt(`update public.contacts set merged_into = '${W}' where id = '${E}'`, /already merged/);
+    });
+  });
+
+  it("browser roles cannot merge or read the merge log", async ({ skip }) => {
+    if (!reachable) skip();
+    for (const [role, email] of [["anon", null], ["authenticated", OUTSIDER], ["authenticated", INVITED]] as const) {
+      await expect(
+        asRole(role, email, `select public.merge_contacts('${W}', '${E}', 'x')`),
+      ).rejects.toThrow(/permission denied/);
+    }
+    await db.query(`insert into public.contact_merges (kept_id, absorbed_id, absorbed_row, moved_messages)
+      select id, id, '{}', '{}' from public.contacts limit 1`);
+    for (const [role, email] of [["anon", null], ["authenticated", OUTSIDER], ["authenticated", INVITED]] as const) {
+      const res = await asRole(role, email, "select * from public.contact_merges").catch(() => ({ rows: [] }));
+      expect(res.rows).toHaveLength(0);
+    }
+  });
+});

@@ -105,7 +105,13 @@ enquiries  (one per MESSAGE)  channel (email | whatsapp), direction, origin,
 - **WhatsApp is read-only.** Nothing sends a WhatsApp message, and the reply
   composer is hidden on any lead without an email address.
 - **Each message carries its own one-sentence `summary`**, written once and never
-  rewritten. The timeline is those lines in date order.
+  rewritten. The timeline is those lines in date order, except that a WhatsApp
+  burst is one row: its summary sits on its last message, the earlier lines are
+  `merged` (`timelineRows()`).
+- **Two contacts can be merged by a person, never automatically.** The absorbed
+  row is kept with `merged_into` set and must be filtered out of every contact
+  list (`.is("merged_into", null)`). A merge re-judges only the newest message, the
+  one exception to "summaries are never rewritten".
 - **`remarks` is human-only**; the model never writes it. `notes` is model-writable.
 - **Our own replies are not triaged** — outbound uses a smaller tool that returns
   only a summary, next step, and status.
