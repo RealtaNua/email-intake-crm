@@ -6,6 +6,8 @@ import {
   contactSubtitle,
   displayName,
   formatPhone,
+  rowText,
+  timelineRows,
 } from "@/lib/channels";
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 0, min)).toISOString();
@@ -60,5 +62,66 @@ describe("WhatsApp bursts", () => {
   it("works on an unsorted thread", () => {
     const shuffled = [thread[2], thread[0], thread[1]];
     expect(burstEnds(shuffled, 10).map((m) => m.id)).toEqual(["c"]);
+  });
+});
+
+describe("timeline rows", () => {
+  const st = <T extends object>(m: T, classification_status: string, extra: object = {}) => ({ ...m, classification_status, ...extra });
+  const ids = (rows: { id: string }[][]) => rows.map((r) => r.map((m) => m.id));
+
+  it("draws the 4 Dec burst as the AI judged it: six merged lines and the summarised one, then the edit", () => {
+    // Real shape of CS's test chat: 10:44-10:54 merged, 11:01 carries the summary, 11:22 its own burst.
+    const thread = [
+      st(wa("m1", 44), "merged"), st(wa("m2", 46), "merged"), st(wa("m3", 46), "merged"),
+      st(wa("m4", 46), "merged"), st(wa("m5", 46), "merged"), st(wa("m6", 54), "merged"),
+      st(wa("s", 61), "classified", { summary: "Asked about a workshop for 20 managers." }),
+      st(wa("e", 82), "classified", { summary: "Cut the group to 18." }),
+    ];
+    const rows = timelineRows(thread, 10);
+    expect(ids(rows)).toEqual([["m1", "m2", "m3", "m4", "m5", "m6", "s"], ["e"]]);
+    expect(rowText(rows[0])).toBe("Asked about a workshop for 20 managers.");
+  });
+
+  it("follows the AI even when a merged line sits past the gap", () => {
+    const rows = timelineRows([st(wa("a", 0), "merged"), st(wa("b", 40), "classified")], 10);
+    expect(ids(rows)).toEqual([["a", "b"]]);
+  });
+
+  it("never mixes our reply, or email, into a burst", () => {
+    const thread = [
+      st(wa("a", 0), "merged"), st(wa("b", 1), "classified"),
+      st(wa("r", 2, "outbound"), "classified"),
+      st(wa("c", 3), "pending"), st(em("x", 4), "classified"), st(wa("d", 5), "pending"),
+    ];
+    expect(ids(timelineRows(thread, 10))).toEqual([["a", "b"], ["r"], ["c"], ["x"], ["d"]]);
+  });
+
+  it("groups a burst still waiting for the AI by the gap, and shows its own words", () => {
+    const thread = [
+      st(wa("a", 0, "inbound"), "pending", { body_plain: "hi" }),
+      st(wa("b", 2), "pending", { body_plain: "do you run  workshops?" }),
+      st(wa("c", 30), "pending", { body_plain: "for 20 people" }),
+    ];
+    const rows = timelineRows(thread, 10);
+    expect(ids(rows)).toEqual([["a", "b"], ["c"]]);
+    expect(rowText(rows[0])).toBe("hi · do you run workshops?");
+  });
+
+  it("does not join a new message onto a burst the AI has already closed", () => {
+    const rows = timelineRows([st(wa("a", 0), "classified"), st(wa("b", 1), "pending")], 10);
+    expect(ids(rows)).toEqual([["a"], ["b"]]);
+  });
+
+  it("keeps a single message and every email as rows of their own", () => {
+    const thread = [st(em("x", 0), "classified", { subject: "Workshop" }), st(em("y", 1), "pending", { subject: null })];
+    const rows = timelineRows(thread, 10);
+    expect(ids(rows)).toEqual([["x"], ["y"]]);
+    expect(rowText(rows[0])).toBe("Workshop");
+    expect(rowText(rows[1])).toBe("(no subject)");
+  });
+
+  it("cuts a long waiting burst to one line", () => {
+    const long = "x".repeat(200);
+    expect(rowText([{ channel: "whatsapp", body_plain: long }], 50)).toHaveLength(50);
   });
 });

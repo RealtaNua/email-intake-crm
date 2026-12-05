@@ -11,7 +11,15 @@ import {
 } from "../actions";
 import { LocalTime } from "@/components/local-time";
 import { MessageView, ChannelTag } from "@/components/message-view";
-import { contactSubtitle, displayName, formatPhone, senderLabel } from "@/lib/channels";
+import {
+  burstGapMinutes,
+  contactSubtitle,
+  displayName,
+  formatPhone,
+  rowText,
+  senderLabel,
+  timelineRows,
+} from "@/lib/channels";
 import { NextStep } from "@/components/next-step";
 import { isRealThread } from "@/lib/threads";
 import { RemarksForm } from "@/components/remarks-form";
@@ -291,10 +299,14 @@ export default async function ContactPage({
         </p>
 
         <ol className="mt-3 space-y-3 border-l border-slate-200 pl-4">
-          {[...enquiries]
-            .sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at))
-            .map((message) => {
+          {timelineRows(enquiries, burstGapMinutes()).map((row) => {
+              // One entry per WhatsApp burst. The AI judged the burst as one
+              // message, so its summary, rating and reasoning sit on the last
+              // line; every original line opens underneath.
+              const message = row[row.length - 1];
               const outbound = message.direction === "outbound";
+              const flagged = row.find((m) => m.suspected_phishing);
+              const who = [...new Set(row.map((m) => senderLabel(m)))].join(", ");
               return (
                 <li key={message.id} className="relative">
                   <span
@@ -308,19 +320,17 @@ export default async function ContactPage({
                       <p className="min-w-0 text-sm text-slate-800">
                         <ChannelTag channel={message.channel} />
                         <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${outbound ? "bg-slate-100 text-slate-500" : "bg-brand/10 text-brand"}`}>
-                          {outbound ? "We" : contact.kind === "group" ? senderLabel(message) : "They"}
+                          {outbound ? "We" : contact.kind === "group" ? who : "They"}
                         </span>
                         {outbound && message.origin ? (
                           <span className="mr-2 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-brand">
                             {ORIGIN_LABELS[message.origin] ?? message.origin}
                           </span>
                         ) : null}
-                        {message.summary ||
-                          (message.channel === "whatsapp" ? message.body_plain : message.subject) ||
-                          "(no subject)"}
+                        {rowText(row, 400)}
                       </p>
                       <span className="flex shrink-0 items-center gap-2">
-                        {!outbound && message.suspected_phishing ? (
+                        {!outbound && flagged ? (
                           <Badge tone="rose">
                             <span aria-hidden="true">⚠️</span>&nbsp;Suspected phishing
                           </Badge>
@@ -330,18 +340,18 @@ export default async function ContactPage({
                             {message.priority}
                           </Badge>
                         ) : null}
-                        <LocalTime iso={message.received_at} className="text-xs tabular-nums text-slate-400" />
+                        <LocalTime iso={row[0].received_at} className="text-xs tabular-nums text-slate-400" />
                       </span>
                     </div>
 
-                    {!outbound && message.suspected_phishing ? (
+                    {!outbound && flagged ? (
                       <div className="mt-2 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-rose-900">
                         <span aria-hidden="true">⚠️</span>
                         <div className="min-w-0">
                           <p className="text-xs font-semibold uppercase tracking-wide text-rose-600">
                             Suspected scam or phishing
                           </p>
-                          <p className="mt-0.5 text-sm">{message.phishing_reasoning}</p>
+                          <p className="mt-0.5 text-sm">{flagged.phishing_reasoning}</p>
                         </div>
                       </div>
                     ) : null}
@@ -368,13 +378,17 @@ export default async function ContactPage({
                       <summary className="flex cursor-pointer items-start gap-1.5 text-xs text-slate-500 hover:text-slate-900">
                         <Chevron className="mt-0.5" />
                         <span className="min-w-0">
-                          {message.channel === "whatsapp"
-                            ? "Show message"
-                            : `${message.subject || "(no subject)"} — show full message`}
+                          {row.length > 1
+                            ? `Show the ${row.length} messages`
+                            : message.channel === "whatsapp"
+                              ? "Show message"
+                              : `${message.subject || "(no subject)"} — show full message`}
                         </span>
                       </summary>
-                      <div className="mt-2">
-                        <MessageView message={message} />
+                      <div className="mt-2 space-y-2">
+                        {row.map((m) => (
+                          <MessageView key={m.id} message={m} />
+                        ))}
                       </div>
                     </details>
                   </div>

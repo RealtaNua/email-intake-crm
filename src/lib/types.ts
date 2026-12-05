@@ -100,7 +100,7 @@ export type ContactWithRelations = Contact & {
     Enquiry,
     | "id" | "subject" | "priority" | "received_at" | "direction"
     | "body_plain" | "body_full" | "summary" | "sender_name" | "sender_email" | "recipient"
-    | "channel" | "sender_phone"
+    | "channel" | "sender_phone" | "classification_status"
     | "suspected_phishing" | "phishing_reasoning"
   >[];
 };

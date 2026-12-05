@@ -140,3 +140,60 @@ export function burstEnds<T extends BurstMessage>(thread: T[], gapMinutes: numbe
     return next.channel !== "whatsapp" || next.direction !== "inbound" || gap > gapMinutes;
   });
 }
+
+/**
+ * The thread as timeline rows: one row per WhatsApp burst, one per everything
+ * else. Oldest first; each row's messages are oldest first too.
+ *
+ * A burst is drawn exactly as the AI judged it. The classifier writes ONE
+ * summary on the message that ends a burst and marks the earlier ones
+ * `merged`, so a `merged` inbound WhatsApp message always belongs with the
+ * next one. A burst still waiting for the AI (`pending`) is grouped by the
+ * same gap rule the classifier will use, so it doesn't jump around when the
+ * summary lands.
+ *
+ * `thread` may be in any order; it is sorted here.
+ */
+export function timelineRows<T extends BurstMessage & { classification_status?: string | null }>(
+  thread: T[],
+  gapMinutes: number,
+): T[][] {
+  const sorted = [...thread].sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at));
+  const rows: T[][] = [];
+  const isInboundWa = (m: T) => m.channel === "whatsapp" && m.direction === "inbound";
+  for (const m of sorted) {
+    const row = rows[rows.length - 1];
+    const prev = row?.[row.length - 1];
+    const continues =
+      !!prev &&
+      isInboundWa(prev) &&
+      isInboundWa(m) &&
+      (prev.classification_status === "merged" ||
+        (prev.classification_status === "pending" &&
+          (+new Date(m.received_at) - +new Date(prev.received_at)) / 60000 <= gapMinutes));
+    if (continues) row.push(m);
+    else rows.push([m]);
+  }
+  return rows;
+}
+
+/**
+ * The one line a timeline row shows. A burst's summary lives on its last
+ * message. Until the AI has written it, the burst's own words are shown,
+ * joined, cut to one line.
+ */
+export function rowText(
+  row: { summary?: string | null; body_plain?: string | null; channel?: string | null; subject?: string | null }[],
+  max = 140,
+): string {
+  const last = row[row.length - 1];
+  if (!last) return "";
+  if (last.summary) return last.summary;
+  if (last.channel !== "whatsapp") return last.subject || "(no subject)";
+  const joined = row
+    .map((m) => (m.body_plain ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(" · ");
+  if (!joined) return "(message)";
+  return joined.length > max ? `${joined.slice(0, max - 1)}…` : joined;
+}

@@ -2,7 +2,15 @@ import Link from "next/link";
 import { createServerSupabase } from "@/lib/supabase/server";
 import { LocalTime } from "@/components/local-time";
 import { MessageView, ChannelTag } from "@/components/message-view";
-import { channelSplit, contactSubtitle, displayName, senderLabel } from "@/lib/channels";
+import {
+  burstGapMinutes,
+  channelSplit,
+  contactSubtitle,
+  displayName,
+  rowText,
+  senderLabel,
+  timelineRows,
+} from "@/lib/channels";
 import { NextStep } from "@/components/next-step";
 import { StatTile } from "@/components/stat-tile";
 import { Chevron } from "@/components/chevron";
@@ -17,12 +25,6 @@ import {
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-/** A WhatsApp line with no AI summary shows its own text, cut to one line. */
-function truncate(text: string | null, max = 140): string {
-  const t = (text ?? "").replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
-}
 
 /** One group of next-step lines, each anchoring down to its contact's card. */
 function NextStepGroup({
@@ -81,7 +83,7 @@ export default async function DashboardPage() {
   // why this reads from contacts rather than from the message log.
   const { data, error } = await supabase
     .from("contacts")
-    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning )")
+    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning, classification_status )")
     .order("last_seen_at", { ascending: false })
     .limit(100);
 
@@ -97,6 +99,7 @@ export default async function DashboardPage() {
   }
 
   const contacts = (data ?? []) as unknown as ContactWithRelations[];
+  const gapMinutes = burstGapMinutes();
 
   // The tiles count the table, not this page. The list above is capped at 100
   // contacts, and a message whose sender could not be resolved hangs off no
@@ -298,53 +301,56 @@ export default async function DashboardPage() {
                     you nothing; a paragraph makes you read all of it to find the
                     one line you need. */}
                 <ol className="mt-4 border-t border-slate-100 pt-4">
-                  {[...(contact.enquiries ?? [])]
-                    .sort((a, b) => +new Date(a.received_at) - +new Date(b.received_at))
-                    .map((message) => {
-                      const outbound = message.direction === "outbound";
-                      return (
-                        <li key={message.id} className="flex gap-3 pb-3 last:pb-0">
-                          <LocalTime
-                            iso={message.received_at}
-                            className="w-28 shrink-0 pt-0.5 text-xs tabular-nums text-ink-muted"
-                          />
-                          <span
-                            className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                              outbound ? "bg-slate-300" : "bg-brand"
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <details className="group min-w-0 flex-1">
-                            <summary className="flex cursor-pointer items-start gap-1.5 text-sm text-ink hover:text-brand">
-                              <Chevron />
-                              <span className="min-w-0">
-                                <ChannelTag channel={message.channel} />
-                                <span className={outbound ? "text-ink-muted" : "font-medium text-brand"}>
-                                  {outbound
-                                    ? "We: "
-                                    : contact.kind === "group"
-                                      ? `${senderLabel(message)}: `
-                                      : "They: "}
-                                </span>
-                                {message.suspected_phishing ? (
-                                  <span title={message.phishing_reasoning ?? "Suspected phishing"} aria-label="Suspected phishing">
-                                    ⚠️{" "}
-                                  </span>
-                                ) : null}
-                                {message.summary ||
-                                  (message.channel === "whatsapp"
-                                    ? truncate(message.body_plain)
-                                    : message.subject) ||
-                                  "(no subject)"}
+                  {timelineRows(contact.enquiries ?? [], gapMinutes).map((row) => {
+                    // A WhatsApp burst is one row: its AI summary lives on its
+                    // last message, and the original lines open underneath.
+                    const lead = row[row.length - 1];
+                    const outbound = lead.direction === "outbound";
+                    const flagged = row.find((m) => m.suspected_phishing);
+                    const who =
+                      contact.kind === "group"
+                        ? [...new Set(row.map((m) => senderLabel(m)))].join(", ")
+                        : null;
+                    return (
+                      <li key={lead.id} className="flex gap-3 pb-3 last:pb-0">
+                        <LocalTime
+                          iso={row[0].received_at}
+                          className="w-28 shrink-0 pt-0.5 text-xs tabular-nums text-ink-muted"
+                        />
+                        <span
+                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                            outbound ? "bg-slate-300" : "bg-brand"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <details className="group min-w-0 flex-1">
+                          <summary className="flex cursor-pointer items-start gap-1.5 text-sm text-ink hover:text-brand">
+                            <Chevron />
+                            <span className="min-w-0">
+                              <ChannelTag channel={lead.channel} />
+                              <span className={outbound ? "text-ink-muted" : "font-medium text-brand"}>
+                                {outbound ? "We: " : who ? `${who}: ` : "They: "}
                               </span>
-                            </summary>
-                            <div className="mt-2">
-                              <MessageView message={message} />
-                            </div>
-                          </details>
-                        </li>
-                      );
-                    })}
+                              {flagged ? (
+                                <span title={flagged.phishing_reasoning ?? "Suspected phishing"} aria-label="Suspected phishing">
+                                  ⚠️{" "}
+                                </span>
+                              ) : null}
+                              {rowText(row)}
+                              {row.length > 1 ? (
+                                <span className="ml-1.5 text-xs text-ink-muted">· {row.length} messages</span>
+                              ) : null}
+                            </span>
+                          </summary>
+                          <div className="mt-2 space-y-2">
+                            {row.map((m) => (
+                              <MessageView key={m.id} message={m} />
+                            ))}
+                          </div>
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ol>
 
                 <NextStep
