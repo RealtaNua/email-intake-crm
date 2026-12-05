@@ -293,3 +293,14 @@ describe("merging two contacts (same person)", () => {
     }
   });
 });
+
+describe("hiding messages", () => {
+  it("only an invited user can hide a message", async ({ skip }) => {
+    if (!reachable) skip();
+    const outsider = await asRole("authenticated", OUTSIDER, "update public.enquiries set hidden_at = now() returning id");
+    const anon = await asRole("anon", null, "update public.enquiries set hidden_at = now() returning id");
+    const invited = await asRole("authenticated", INVITED, "update public.enquiries set hidden_at = now() returning id");
+    expect([outsider.rowCount, anon.rowCount]).toEqual([0, 0]);
+    expect(invited.rowCount).toBeGreaterThan(0);
+  });
+});

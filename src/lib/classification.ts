@@ -347,7 +347,7 @@ export async function classifyEnquiry(enquiryId: string): Promise<void> {
   const { data: enquiry, error: readError } = await supabase
     .from("enquiries")
     .select(
-      "id, contact_id, direction, channel, received_at, sender_email, sender_phone, sender_name, sender_domain, subject, summary, body_plain, classification_status, contacts ( id, name, kind, group_members, company_id, status, total_received, notes, next_step, companies ( domain, profile ) )",
+      "id, contact_id, direction, channel, received_at, sender_email, sender_phone, sender_name, sender_domain, subject, summary, body_plain, classification_status, hidden_at, contacts ( id, name, kind, group_members, company_id, status, total_received, notes, next_step, companies ( domain, profile ) )",
     )
     .eq("id", enquiryId)
     .single();
@@ -365,6 +365,15 @@ export async function classifyEnquiry(enquiryId: string): Promise<void> {
     await supabase.from("enquiries").update(fields).eq("id", enquiryId);
   };
 
+  // A message the owner hid from the dashboard is not judged at all (an edit
+  // to it can still ask). The conversation is re-read through the newest
+  // message that is still shown instead.
+  if ((enquiry as unknown as { hidden_at: string | null }).hidden_at) {
+    console.log("[classify] hidden, skipping", enquiryId);
+    await setStatus({ classification_status: "skipped" });
+    return;
+  }
+
   // The thread up to AND INCLUDING this message — never past it.
   //
   // Reprocessing an old message with the whole thread meant judging it with
@@ -377,6 +386,7 @@ export async function classifyEnquiry(enquiryId: string): Promise<void> {
     .select("id, direction, channel, subject, body_plain, received_at, sender_name, sender_phone")
     .eq("contact_id", (enquiry as unknown as { contact_id: string }).contact_id ?? "")
     .lte("received_at", targetReceivedAt)
+    .is("hidden_at", null)
     .order("received_at", { ascending: true });
 
   // A WhatsApp burst ("hi" / "are you free" / "for a workshop") is judged as
@@ -410,6 +420,7 @@ export async function classifyEnquiry(enquiryId: string): Promise<void> {
     .from("enquiries")
     .select("id")
     .eq("contact_id", (enquiry as unknown as { contact_id: string }).contact_id ?? "")
+    .is("hidden_at", null)
     .order("received_at", { ascending: false })
     .limit(1)
     .maybeSingle();

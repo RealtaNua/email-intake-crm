@@ -6,7 +6,7 @@ this file holds everything that changes.
 
 **Keep it current.** It is loaded as fact, so anything stale here is read as true.
 
-Last updated: 2026-12-05 · 17 migrations, all applied to the live database
+Last updated: 2026-12-05 · 18 migrations (0018 on branch `feature/hide-messages`, not yet applied)
 
 ---
 
@@ -183,6 +183,14 @@ though its columns existed — that push applied it idempotently.
   manual only, and suggestions only inside the picker, never on the cards.
   `0017` is applied live, and the WhatsApp ingest service follows `merged_into`
   (deployed the same day).
+
+- **Hide entries from the dashboard, several at a time** (5 Dec 2026, branch
+  `feature/hide-messages`, migration `0018`). Tick boxes on the record page's
+  timeline (a WhatsApp burst is one entry), "Hide N selected"; hidden entries
+  sit in a collapsed "Hidden from the dashboard" card with "Show again". Nothing
+  is deleted. Hidden messages are left out of the AI's reading, and each hide or
+  show re-reads the conversation once (1 AI call). At least one entry must stay
+  shown.
 
 ## Current data
 

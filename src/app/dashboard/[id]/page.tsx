@@ -7,7 +7,9 @@ import {
   sendReply,
   saveRemarks,
   mergeContacts,
+  setMessagesHidden,
   type MergeResult,
+  type VisibilityResult,
   type RemarksResult,
   type ReplyResult,
 } from "../actions";
@@ -29,6 +31,8 @@ import { ReplyComposer } from "@/components/reply-composer";
 import { LiveRecord } from "@/components/live-record";
 import { MergePicker, type MergeOption } from "@/components/merge-picker";
 import { suggestMatches } from "@/lib/similar-contacts";
+import { SelectionForm, RowCheckbox } from "@/components/selection-form";
+import { visible } from "@/lib/hidden";
 import { Chevron } from "@/components/chevron";
 import { Badge, PRIORITY_TONE, CONVERSATION_TONE } from "@/components/badge";
 import {
@@ -75,7 +79,11 @@ export default async function ContactPage({
     .eq("contact_id", id)
     .order("received_at", { ascending: false });
 
-  const enquiries = (enquiryData ?? []) as Enquiry[];
+  const allEnquiries = (enquiryData ?? []) as Enquiry[];
+  // Hidden from the dashboard: not shown in the timeline, counted, or read by
+  // the AI. Listed separately below so they can be shown again.
+  const enquiries = visible(allEnquiries);
+  const hiddenEnquiries = allEnquiries.filter((e) => e.hidden_at);
   const profile = contact.companies?.profile ?? null;
 
   // Prefill the composer with the subject of what we are answering, so the
@@ -323,6 +331,14 @@ export default async function ContactPage({
           Oldest first, both directions. Times shown in your timezone — hover for the full timestamp.
         </p>
 
+        <SelectionForm
+          verb="Hide"
+          hint="Tick entries to hide them from the dashboard (nothing is deleted). The AI then re-reads the conversation · 1 AI call"
+          action={async (_prev: VisibilityResult, formData: FormData) => {
+            "use server";
+            return setMessagesHidden(id, true, _prev, formData);
+          }}
+        >
         <ol className="mt-3 space-y-3 border-l border-slate-200 pl-4">
           {timelineRows(enquiries, burstGapMinutes()).map((row) => {
               // One entry per WhatsApp burst. The AI judged the burst as one
@@ -343,6 +359,7 @@ export default async function ContactPage({
                   <div className={`rounded-lg border p-4 ${outbound ? "border-slate-200 bg-slate-50" : "border-slate-200"}`}>
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="min-w-0 text-sm text-slate-800">
+                        <RowCheckbox ids={row.map((m) => m.id)} label="Select this entry" />
                         <ChannelTag channel={message.channel} />
                         <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${outbound ? "bg-slate-100 text-slate-500" : "bg-brand/10 text-brand"}`}>
                           {outbound ? "We" : contact.kind === "group" ? who : "They"}
@@ -421,6 +438,7 @@ export default async function ContactPage({
               );
             })}
         </ol>
+        </SelectionForm>
 
         {/* Email only. The system never sends WhatsApp messages, so a lead
             with no email address gets no composer at all. */}
@@ -484,6 +502,47 @@ export default async function ContactPage({
           </form>
         </details>
       </section>
+
+      {/* ── Hidden from the dashboard ──────────────────────────
+          Taken off the timeline by a person; never deleted. */}
+      {hiddenEnquiries.length ? (
+        <section className="card mt-4 p-6">
+          <details className="group">
+            <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-ink hover:text-brand">
+              <Chevron className="mt-0" />
+              Hidden from the dashboard ({hiddenEnquiries.length}{" "}
+              {hiddenEnquiries.length === 1 ? "message" : "messages"})
+            </summary>
+            <SelectionForm
+              verb="Show again"
+              hint="The AI then re-reads the conversation · 1 AI call"
+              action={async (_prev: VisibilityResult, formData: FormData) => {
+                "use server";
+                return setMessagesHidden(id, false, _prev, formData);
+              }}
+            >
+              <ul className="mt-2 space-y-2">
+                {timelineRows(hiddenEnquiries, burstGapMinutes()).map((row) => {
+                  const last = row[row.length - 1];
+                  const outbound = last.direction === "outbound";
+                  return (
+                    <li key={last.id} className="flex items-start justify-between gap-3 rounded-lg bg-page px-3 py-2">
+                      <label className="min-w-0 cursor-pointer text-sm text-ink-muted">
+                        <RowCheckbox ids={row.map((m) => m.id)} label="Select this hidden entry" />
+                        <ChannelTag channel={last.channel} />
+                        <span className="font-medium">{outbound ? "We: " : "They: "}</span>
+                        {rowText(row)}
+                        {row.length > 1 ? <span className="ml-1.5 text-xs">· {row.length} messages</span> : null}
+                      </label>
+                      <LocalTime iso={row[0].received_at} className="shrink-0 text-xs tabular-nums text-ink-muted" />
+                    </li>
+                  );
+                })}
+              </ul>
+            </SelectionForm>
+          </details>
+        </section>
+      ) : null}
 
       {contact.kind === "person" ? (
         <MergePicker

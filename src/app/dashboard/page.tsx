@@ -12,6 +12,7 @@ import {
   timelineRows,
 } from "@/lib/channels";
 import { NextStep } from "@/components/next-step";
+import { visible } from "@/lib/hidden";
 import { StatTile } from "@/components/stat-tile";
 import { Chevron } from "@/components/chevron";
 import { Badge, PRIORITY_TONE, CONVERSATION_TONE } from "@/components/badge";
@@ -83,7 +84,7 @@ export default async function DashboardPage() {
   // why this reads from contacts rather than from the message log.
   const { data, error } = await supabase
     .from("contacts")
-    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning, classification_status )")
+    .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning, classification_status, hidden_at )")
     .is("merged_into", null)
     .order("last_seen_at", { ascending: false })
     .limit(100);
@@ -99,7 +100,11 @@ export default async function DashboardPage() {
     );
   }
 
-  const contacts = (data ?? []) as unknown as ContactWithRelations[];
+  // Messages hidden from the dashboard are not shown, counted or judged.
+  const contacts = ((data ?? []) as unknown as ContactWithRelations[]).map((c) => ({
+    ...c,
+    enquiries: visible(c.enquiries ?? []),
+  }));
   const gapMinutes = burstGapMinutes();
 
   // The tiles count the table, not this page. The list above is capped at 100
@@ -108,7 +113,7 @@ export default async function DashboardPage() {
   // Both reads below are narrow — a few columns, no bodies, no joins.
   const [{ data: stateRows }, { data: messageRows }] = await Promise.all([
     supabase.from("contacts").select("id, conversation_status").is("merged_into", null),
-    supabase.from("enquiries").select("contact_id, direction, channel, priority, received_at"),
+    supabase.from("enquiries").select("contact_id, direction, channel, priority, received_at").is("hidden_at", null),
   ]);
 
   // If either read fails, fall back to the contacts already in hand rather than
