@@ -239,3 +239,62 @@ export async function saveRemarks(
   revalidatePath("/dashboard");
   return { status: "saved" };
 }
+
+export type MergeResult = { status: "idle" | "merged" | "error"; message?: string };
+
+/**
+ * Merge another contact into this one: same person, two records (say, an
+ * email from a personal address and WhatsApp from their phone).
+ *
+ * Only ever on a person's click; nothing merges automatically. The database
+ * does the move in one transaction (merge_contacts, migration 0017) and keeps
+ * a snapshot of the absorbed record. Then the AI re-reads the combined thread
+ * ONCE, by re-judging its newest message, so the next step and status reflect
+ * both conversations. Older messages keep the summaries they were given.
+ */
+export async function mergeContacts(
+  keepId: string,
+  _prev: MergeResult,
+  formData: FormData,
+): Promise<MergeResult> {
+  const user = await getInvitedUser();
+  if (!user) return { status: "error", message: "Not signed in, or this account is not invited." };
+
+  const absorbId = String(formData.get("absorb_id") ?? "");
+  if (!absorbId) return { status: "error", message: "Pick the contact to merge in." };
+
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("merge_contacts", {
+    keep_id: keepId,
+    absorb_id: absorbId,
+    merged_by: user.email ?? null,
+  });
+  if (error) return { status: "error", message: `Not merged: ${error.message}` };
+
+  const { data: newest } = await admin
+    .from("enquiries")
+    .select("id")
+    .eq("contact_id", keepId)
+    .order("received_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let reread = false;
+  if (newest) {
+    await admin.from("enquiries").update({ classification_status: "pending" }).eq("id", newest.id);
+    await classifyEnquiry(newest.id);
+    const { data: after } = await admin
+      .from("enquiries").select("classification_status").eq("id", newest.id).single();
+    reread = after?.classification_status === "classified";
+  }
+
+  revalidatePath(`/dashboard/${keepId}`);
+  revalidatePath("/dashboard");
+  return reread
+    ? { status: "merged", message: "Merged. The next step now reflects the whole conversation." }
+    : {
+        status: "merged",
+        message:
+          "Merged, but the AI couldn't re-read the conversation just now (daily limit or an error). The next step will update with the next message, or use Re-run below.",
+      };
+}

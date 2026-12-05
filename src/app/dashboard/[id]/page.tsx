@@ -6,6 +6,8 @@ import {
   logReply,
   sendReply,
   saveRemarks,
+  mergeContacts,
+  type MergeResult,
   type RemarksResult,
   type ReplyResult,
 } from "../actions";
@@ -25,6 +27,8 @@ import { isRealThread } from "@/lib/threads";
 import { RemarksForm } from "@/components/remarks-form";
 import { ReplyComposer } from "@/components/reply-composer";
 import { LiveRecord } from "@/components/live-record";
+import { MergePicker, type MergeOption } from "@/components/merge-picker";
+import { suggestMatches } from "@/lib/similar-contacts";
 import { Chevron } from "@/components/chevron";
 import { Badge, PRIORITY_TONE, CONVERSATION_TONE } from "@/components/badge";
 import {
@@ -62,6 +66,8 @@ export default async function ContactPage({
 
   if (!contactData) notFound();
   const contact = contactData as unknown as ContactRecord;
+  // A record merged into another lives on there.
+  if (contact.merged_into) redirect(`/dashboard/${contact.merged_into}`);
 
   const { data: enquiryData } = await supabase
     .from("enquiries")
@@ -90,9 +96,28 @@ export default async function ContactPage({
         .from("contacts")
         .select("id, name, email, phone")
         .eq("company_id", contact.company_id)
+        .is("merged_into", null)
         .neq("id", contact.id)
     : { data: [] };
   const colleagues = colleagueData ?? [];
+
+  // Everyone this record could be merged with: other people (not groups), not
+  // already merged, demo with demo and real with real. Read as the user, so
+  // RLS decides what is visible. Likely matches by name go first.
+  const { data: otherData } = contact.kind === "person"
+    ? await supabase
+        .from("contacts")
+        .select("id, name, email, phone, last_seen_at, enquiries ( count )")
+        .eq("kind", "person")
+        .eq("is_demo", contact.is_demo)
+        .is("merged_into", null)
+        .neq("id", contact.id)
+        .order("last_seen_at", { ascending: false })
+    : { data: [] };
+  const mergeOptions: MergeOption[] = (
+    (otherData ?? []) as unknown as (Omit<MergeOption, "messages"> & { enquiries: { count: number }[] })[]
+  ).map(({ enquiries: counted, ...o }) => ({ ...o, messages: counted?.[0]?.count ?? 0 }));
+  const mergeSuggestions = suggestMatches(contact, mergeOptions);
 
   return (
     <>
@@ -459,6 +484,18 @@ export default async function ContactPage({
           </form>
         </details>
       </section>
+
+      {contact.kind === "person" ? (
+        <MergePicker
+          keepName={displayName(contact)}
+          suggestions={mergeSuggestions}
+          all={mergeOptions}
+          action={async (_prev: MergeResult, formData: FormData) => {
+            "use server";
+            return mergeContacts(id, _prev, formData);
+          }}
+        />
+      ) : null}
 
       <form
         action={async () => {

@@ -84,6 +84,7 @@ export default async function DashboardPage() {
   const { data, error } = await supabase
     .from("contacts")
     .select("*, companies ( domain, profile, enrichment_status ), enquiries ( id, subject, priority, received_at, direction, channel, body_plain, body_full, summary, sender_name, sender_email, sender_phone, recipient, suspected_phishing, phishing_reasoning, classification_status )")
+    .is("merged_into", null)
     .order("last_seen_at", { ascending: false })
     .limit(100);
 
@@ -106,7 +107,7 @@ export default async function DashboardPage() {
   // contact at all, so adding up what was rendered under-reports both totals.
   // Both reads below are narrow — a few columns, no bodies, no joins.
   const [{ data: stateRows }, { data: messageRows }] = await Promise.all([
-    supabase.from("contacts").select("id, conversation_status"),
+    supabase.from("contacts").select("id, conversation_status").is("merged_into", null),
     supabase.from("enquiries").select("contact_id, direction, channel, priority, received_at"),
   ]);
 

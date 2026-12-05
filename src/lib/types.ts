@@ -41,6 +41,8 @@ export type Contact = {
   summary_updated_at: string | null;
   first_seen_at: string;
   last_seen_at: string;
+  /** Set when this contact was merged into another; such rows are hidden. */
+  merged_into: string | null;
 };
 
 export const CONVERSATION_LABELS: Record<string, string> = {
