@@ -93,6 +93,8 @@ export type Enquiry = {
   classified_at: string | null;
   suspected_phishing: boolean;
   phishing_reasoning: string | null;
+  /** Set when a person hid this message from the dashboard. Null = shown. */
+  hidden_at: string | null;
 };
 
 /** A contact as rendered on the list page, with its company and enquiries. */
@@ -102,7 +104,7 @@ export type ContactWithRelations = Contact & {
     Enquiry,
     | "id" | "subject" | "priority" | "received_at" | "direction"
     | "body_plain" | "body_full" | "summary" | "sender_name" | "sender_email" | "recipient"
-    | "channel" | "sender_phone" | "classification_status"
+    | "channel" | "sender_phone" | "classification_status" | "hidden_at"
     | "suspected_phishing" | "phishing_reasoning"
   >[];
 };

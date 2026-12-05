@@ -7,7 +7,8 @@ import { enrichCompany } from "@/lib/enrichment";
 import { classifyEnquiry } from "@/lib/classification";
 import { sendReplyEmail, replyFromAddress } from "@/lib/mailgun";
 import { replySubjectFor, DEMO_THREAD_MESSAGE } from "@/lib/types";
-import { isRealThread } from "@/lib/threads";
+import { isRealThread, rereadThread } from "@/lib/threads";
+import { planVisibility, selectedIds } from "@/lib/hidden";
 
 /**
  * Re-run enrichment and classification for one enquiry.
@@ -35,7 +36,7 @@ export async function reprocessContact(contactId: string) {
   }
 
   const { data: enquiries } = await admin
-    .from("enquiries").select("id").eq("contact_id", contactId);
+    .from("enquiries").select("id").eq("contact_id", contactId).is("hidden_at", null);
 
   for (const e of enquiries ?? []) {
     await admin.from("enquiries").update({ classification_status: "pending" }).eq("id", e.id);
@@ -271,22 +272,7 @@ export async function mergeContacts(
   });
   if (error) return { status: "error", message: `Not merged: ${error.message}` };
 
-  const { data: newest } = await admin
-    .from("enquiries")
-    .select("id")
-    .eq("contact_id", keepId)
-    .order("received_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  let reread = false;
-  if (newest) {
-    await admin.from("enquiries").update({ classification_status: "pending" }).eq("id", newest.id);
-    await classifyEnquiry(newest.id);
-    const { data: after } = await admin
-      .from("enquiries").select("classification_status").eq("id", newest.id).single();
-    reread = after?.classification_status === "classified";
-  }
+  const reread = await rereadThread(keepId);
 
   revalidatePath(`/dashboard/${keepId}`);
   revalidatePath("/dashboard");
@@ -296,5 +282,49 @@ export async function mergeContacts(
         status: "merged",
         message:
           "Merged, but the AI couldn't re-read the conversation just now (daily limit or an error). The next step will update with the next message, or use Re-run below.",
+      };
+}
+
+export type VisibilityResult = { status: "idle" | "done" | "error"; message?: string };
+
+/**
+ * Hide entries from the dashboard, or show hidden ones again, several at a
+ * time. Nothing is deleted. Hidden messages are left out of everything the AI
+ * reads, so afterwards it re-reads the conversation ONCE (through the newest
+ * message still shown) and the next step reflects only what is on screen.
+ */
+export async function setMessagesHidden(
+  contactId: string,
+  hide: boolean,
+  _prev: VisibilityResult,
+  formData: FormData,
+): Promise<VisibilityResult> {
+  const user = await getInvitedUser();
+  if (!user) return { status: "error", message: "Not signed in, or this account is not invited." };
+
+  const admin = createAdminClient();
+  const { data: thread } = await admin
+    .from("enquiries").select("id, hidden_at").eq("contact_id", contactId);
+  const plan = planVisibility(thread ?? [], selectedIds(formData.getAll("ids")), hide);
+  if (!plan.ok) return { status: "error", message: plan.message };
+
+  const { error } = await admin
+    .from("enquiries")
+    .update(hide ? { hidden_at: new Date().toISOString(), hidden_by: user.email ?? null } : { hidden_at: null, hidden_by: null })
+    .eq("contact_id", contactId)
+    .in("id", plan.ids);
+  if (error) return { status: "error", message: `Nothing changed: ${error.message}` };
+
+  const reread = await rereadThread(contactId);
+  revalidatePath(`/dashboard/${contactId}`);
+  revalidatePath("/dashboard");
+
+  const n = plan.ids.length;
+  const done = `${hide ? "Hidden" : "Shown again"}: ${n} ${n === 1 ? "message" : "messages"}.`;
+  return reread
+    ? { status: "done", message: `${done} The next step now reflects what is shown.` }
+    : {
+        status: "done",
+        message: `${done} The AI couldn't re-read the conversation just now (daily limit or an error); use Re-run below.`,
       };
 }

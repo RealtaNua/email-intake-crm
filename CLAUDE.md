@@ -112,6 +112,11 @@ enquiries  (one per MESSAGE)  channel (email | whatsapp), direction, origin,
   row is kept with `merged_into` set and must be filtered out of every contact
   list (`.is("merged_into", null)`). A merge re-judges only the newest message, the
   one exception to "summaries are never rewritten".
+- **Messages can be hidden, never deleted** (`enquiries.hidden_at`, migration 0018).
+  A hidden message is not shown, counted, or read by the AI: every timeline,
+  tile and classifier thread query filters `hidden_at is null`. Hiding or
+  showing entries re-reads the thread once (`rereadThread()` in `threads.ts`,
+  shared with merging).
 - **`remarks` is human-only**; the model never writes it. `notes` is model-writable.
 - **Our own replies are not triaged** — outbound uses a smaller tool that returns
   only a summary, next step, and status.

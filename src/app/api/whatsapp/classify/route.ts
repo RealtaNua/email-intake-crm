@@ -42,6 +42,7 @@ export async function POST(request: Request) {
         .eq("channel", "whatsapp")
         .eq("direction", "inbound")
         .eq("classification_status", "pending")
+        .is("hidden_at", null)
         .lte("received_at", before)
         .order("received_at", { ascending: false })
         .limit(1)
